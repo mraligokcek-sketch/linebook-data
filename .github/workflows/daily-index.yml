@@ -1,0 +1,47 @@
+name: Daily flight index
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Dates to build: YYYY-MM-DD separated by spaces, or a range FROM..TO (empty = last 3 days)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      AIRLINES: JBU
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish missing days
+        run: |
+          git config user.name "linebook-index"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          days="${{ inputs.days }}"
+          if [ -z "$days" ]; then
+            days="$(date -u -d '1 day ago' +%F) $(date -u -d '2 days ago' +%F) $(date -u -d '3 days ago' +%F)"
+          elif [[ "$days" == *..* ]]; then
+            from="${days%%..*}"; to="${days##*..}"; days=""
+            d="$from"
+            while [[ "$d" < "$to" || "$d" == "$to" ]]; do days="$days $d"; d="$(date -u -d "$d + 1 day" +%F)"; done
+          fi
+          for day in $days; do
+            bash fetch_day.sh "$day" || { echo "failed: $day"; continue; }
+            git add data 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -q -m "Flight index $day"
+              git pull -q --rebase && git push -q
+            fi
+          done
