@@ -1,0 +1,61 @@
+name: Backfill flight index
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        range:
+          - "2023-03-10..2023-03-31"
+          - "2023-04-01..2023-06-30"
+          - "2023-07-01..2023-09-30"
+          - "2023-10-01..2023-12-31"
+          - "2024-01-01..2024-03-31"
+          - "2024-04-01..2024-06-30"
+          - "2024-07-01..2024-09-30"
+          - "2024-10-01..2024-12-31"
+          - "2025-01-01..2025-03-31"
+          - "2025-04-01..2025-06-30"
+          - "2025-07-01..2025-09-30"
+          - "2025-10-01..2025-12-31"
+          - "2026-01-01..2026-03-31"
+          - "2026-04-01..2026-06-30"
+          - "2026-07-01..2026-09-30"
+          - "2026-10-01..2026-10-31"
+    env:
+      AIRLINES: JBU
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build days in ${{ matrix.range }}
+        run: |
+          git config user.name "linebook-index"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          range="${{ matrix.range }}"
+          from="${range%%..*}"; to="${range##*..}"
+          publish() {
+            git add data 2>/dev/null || true
+            git diff --cached --quiet && return 0
+            git commit -q -m "Backfill flight index up to $1"
+            for i in 1 2 3 4 5 6 7 8; do
+              git pull -q --rebase && git push -q && return 0
+              sleep $((RANDOM % 20 + 5))
+            done
+            echo "push failed for $1"
+          }
+          d="$from"; n=0
+          while [[ "$d" < "$to" || "$d" == "$to" ]]; do
+            bash fetch_day.sh "$d" || echo "failed: $d"
+            n=$((n+1))
+            if (( n % 15 == 0 )); then publish "$d"; fi
+            d="$(date -u -d "$d + 1 day" +%F)"
+          done
+          publish "$to"
