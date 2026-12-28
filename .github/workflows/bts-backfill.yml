@@ -1,0 +1,41 @@
+name: BTS backfill (before ADS-B archive)
+
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: "BTS months YYYY_M separated by spaces"
+        required: false
+        default: "2021_12 2022_1 2022_2 2022_3 2022_4 2022_5 2022_6 2022_7 2022_8 2022_9 2022_10 2022_11 2022_12 2023_1 2023_2 2023_3"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build day files from BTS on-time data
+        run: |
+          pip install -q airportsdata
+          mkdir -p /tmp/bts
+          for ym in ${{ inputs.months }}; do
+            curl -sSfL -m 600 --retry 3 -o /tmp/bts/$ym.zip \
+              "https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_$ym.zip" \
+              || echo "download failed: $ym"
+          done
+          python3 build_bts.py --before 2023-03-10 /tmp/bts/*.zip
+      - name: Publish
+        run: |
+          git config user.name "linebook-index"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Flight index from BTS on-time data (before March 2023)"
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            git pull -q --rebase && git push -q && exit 0
+            sleep $((RANDOM % 30 + 10))
+          done
+          exit 1
